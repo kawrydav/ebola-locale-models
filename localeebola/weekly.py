@@ -58,8 +58,8 @@ def run(config: dict, now: datetime | None = None, folder: Path = ROOT / "foreca
             print(f"{'STILL WAITING' if late else 'Waiting'}: {reason}")
             return int(late)
     print(f"Release of {release.date()}, round of {reference}")
-    total, notes = submission.daily_totals(release, cube)
-    table, more = build(release, now.date(), cube, delays, places, total)
+    news, notes = submission.daily_reports(release, cube, places)
+    table, more = build(release, now.date(), cube, delays, places, news)
     if not practice and datetime.now(KINSHASA) >= due(reference) > now:
         print(f"MISSED: the deadline for {reference} passed while the forecast was being made")
         return 1

@@ -2,18 +2,26 @@
 from __future__ import annotations
 
 import tomllib
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
 
-from . import data, model, newzones, reports
+from . import announced, data, model, newzones, reports
 from .data import DATA, ROOT, TARGET, WEEK, Places, closed
 
 KINSHASA = ZoneInfo("Africa/Kinshasa")
 COLUMNS = ["reference_date", "forecast_date", "target", "target_end_date", "location", "output_type", "output_type_id", "value"]
 KEEP = 9   # weeks sent: 5 closed ones, and 4 from the reference week on
+
+
+@dataclass
+class News:
+    """What the daily reports say: running totals by place, and the day each health zone was first named."""
+    totals: dict[str, pd.Series] = field(default_factory=dict)
+    named: dict[str, pd.Timestamp] = field(default_factory=dict)
 
 
 def load_config() -> dict:
@@ -46,35 +54,34 @@ def hundred(x: np.ndarray, rng) -> np.ndarray:
     return ranked[np.arange(100) * step + rng.integers(step)][rng.permutation(100)]
 
 
-def all_paths(cube: dict, delays: pd.DataFrame, places: Places, release: pd.Timestamp, total: pd.Series | None) -> tuple[dict[str, np.ndarray], list[str]]:
+def all_paths(cube: dict, delays: pd.DataFrame, places: Places, release: pd.Timestamp, news: News | None) -> tuple[dict[str, np.ndarray], list[str]]:
     """{place: 100 paths over the 9 weeks} and what is worth a look."""
-    notes, rng = [], np.random.default_rng(1)
-    out = model.recent(cube, delays, release, rng)
-    if total is not None:
-        try:
-            out, g = model.match_reports(out, cube, release, total, rng)
-            print(f"Daily reports up to {total.index[-1].date()} used: level times {g:.3f}")
-        except RuntimeError as e:
-            notes.append(f"the daily reports were not used: {e}")
+    news, rng = news or News(), np.random.default_rng(1)
+    out, factors, notes = model.match_all(model.recent(cube, delays, release, rng), cube, release, news.totals, rng)
+    if factors:
+        print("Daily reports used: level times", ", ".join(f"{g:.3f} ({p})" for p, g in factors.items()))
     out = {p: x[:, -KEEP:] for p, x in out.items()}
     known = cube[release].sum()
     affected = {p for p in known.index[known > 0] if p.count("-") == 1}
-    fresh = {z: x for z, x in newzones.untouched(cube, release, places, np.random.default_rng(1)).items() if z.rsplit("-", 1)[0] in affected and z not in out}
+    fresh = newzones.untouched(cube, release, places, np.random.default_rng(1))
+    named = announced.mix(fresh, cube[release], release, news.named, np.random.default_rng(8))
+    affected |= {z.rsplit("-", 1)[0] for z in named}
+    fresh = {z: x for z, x in (fresh | named).items() if z.rsplit("-", 1)[0] in affected and z not in out}
     quiet = {z: x for z, x in newzones.returning(cube, release, places, np.random.default_rng(2)).items() if z not in out}
     rest = fresh | quiet
     for p in sorted(affected - set(out)):   # provinces without recent cases: their zones added up
         zones = [x for z, x in rest.items() if z.rsplit("-", 1)[0] == p]
         if zones:
             rest[p] = sum(zones)
-    print(f"{len(out)} places with recent cases, {len(fresh)} untouched zones, {len(quiet)} quiet zones, {len(rest) - len(fresh) - len(quiet)} quiet provinces")
+    print(f"{len(out)} places with recent cases, {len(fresh)} untouched zones ({len(named)} of them named in the reports), {len(quiet)} quiet zones, {len(rest) - len(fresh) - len(quiet)} quiet provinces")
     top = sorted(((float((x[:, 5:] > 0).any(1).mean()), z) for z, x in fresh.items()), reverse=True)[:10]
     print("Highest chances of a first case by the last week forecast:", ", ".join(f"{places.names[places.zones.index(z)]} {c:.0%}" for c, z in top))
     pick = np.random.default_rng(5)
     return {p: hundred(x, pick) for p, x in (out | rest).items()}, notes
 
 
-def build(release: pd.Timestamp, made: date, cube: dict, delays: pd.DataFrame, places: Places, total: pd.Series | None) -> tuple[pd.DataFrame, list[str]]:
-    paths, notes = all_paths(cube, delays, places, release, total)
+def build(release: pd.Timestamp, made: date, cube: dict, delays: pd.DataFrame, places: Places, news: News | None) -> tuple[pd.DataFrame, list[str]]:
+    paths, notes = all_paths(cube, delays, places, release, news)
     reference = closed(release) + WEEK
     weeks = [str(w.date()) for w in model.weeks(release)[-KEEP:]]
     parts = [pd.DataFrame({"target_end_date": np.repeat(weeks, 100), "location": p, "output_type_id": np.tile(np.arange(1, 101), KEEP),
@@ -100,11 +107,23 @@ def newest(cube: dict) -> pd.Timestamp:
     return max(cube)
 
 
-def daily_totals(release: pd.Timestamp, cube: dict, by: pd.Timestamp | None = None) -> tuple[pd.Series | None, list[str]]:
+def daily_reports(release: pd.Timestamp, cube: dict, places: Places, by: pd.Timestamp | None = None) -> tuple[News, list[str]]:
+    news, notes, known = News(), [], cube[release].sum()
     try:
-        return reports.totals(release, cube[release]["CD"].sum(), by), []
+        found = reports.read(by)
     except Exception as e:   # the forecast goes on without them
-        return None, [f"the daily reports could not be used: {type(e).__name__}: {e}"]
+        return news, [f"the daily reports could not be used: {type(e).__name__}: {e}"]
+    for place in ("CD", *model.OWN):
+        try:
+            news.totals[place] = reports.totals(found, release, known[place], place != "CD")
+        except Exception as e:
+            notes.append(f"the daily reports could not be used for {place}: {type(e).__name__}: {e}")
+    try:
+        affected = {p for p in known.index[known > 0] if p.count("-") == 1}
+        news.named = announced.first_named(found, announced.Names(places, affected))
+    except Exception as e:
+        notes.append(f"the zones named in the reports could not be used: {type(e).__name__}: {e}")
+    return news, notes
 
 
 def load(folder=DATA):

@@ -10,7 +10,8 @@ from .nowcast import AGES, NEWEST
 
 AHEAD = 4
 TRUST = .5             # how far the level moves to the one of the daily reports (log scale): half way
-BOUNDS = (.7, 1.4)     # never more than this; in past rounds it was .93 to 1.11
+BOUNDS = (.7, 1.4)     # never more than this; in past rounds it was .93 to 1.11 for the country, .83 to 1.16 for provinces
+OWN = ("CD-IT", "CD-NK")   # Ituri and Nord-Kivu have their own totals in the reports; the others follow the country
 
 
 def weeks(release: pd.Timestamp) -> list[pd.Timestamp]:
@@ -39,15 +40,15 @@ def recent(cube: dict, d: pd.DataFrame, release: pd.Timestamp, rng) -> dict[str,
     return out
 
 
-def match_reports(out: dict[str, np.ndarray], cube: dict, release: pd.Timestamp, total: pd.Series, rng) -> tuple[dict[str, np.ndarray], float]:
-    """Move the newest 3 weeks and the future half way to the level the daily reports suggest, by the same factor everywhere."""
+def match_reports(out: dict[str, np.ndarray], cube: dict, release: pd.Timestamp, total: pd.Series, rng, place: str = "CD") -> tuple[dict[str, np.ndarray], float]:
+    """Move the newest 3 weeks and the future half way to the level the daily reports suggest for `place`, by the same factor for all places in `out`."""
     every = weeks(release)
-    middle = pd.Series(np.median(out["CD"], 0), every)
-    final = cube[release]["CD"].astype(float)
+    middle = pd.Series(np.median(out[place], 0), every)
+    final = cube[release][place].astype(float)
     final.loc[every[:NEWEST]] = middle[every[:NEWEST]]
     n = cube[release].reindex(every[:NEWEST]).fillna(0.0)
     new = slice(NEWEST - reports.BACK, NEWEST)
-    known, ours = n["CD"].to_numpy()[new].sum(), middle.iloc[new].sum()
+    known, ours = n[place].to_numpy()[new].sum(), middle.iloc[new].sum()
     g = float(np.clip((reports.level(release, total, final) / (ours / reports.BACK)) ** TRUST, *BOUNDS))
     k = max(1 + (g - 1) * ours / max(ours - known, 1), 0)   # what is known stays; only the part still to come changes
     moved = {}
@@ -57,3 +58,18 @@ def match_reports(out: dict[str, np.ndarray], cube: dict, release: pd.Timestamp,
         x[:, NEWEST:] = np.floor(x[:, NEWEST:] * g + rng.random(x[:, NEWEST:].shape))
         moved[p] = x
     return moved, g
+
+
+def match_all(raw: dict[str, np.ndarray], cube: dict, release: pd.Timestamp, totals: dict[str, pd.Series], rng) -> tuple[dict[str, np.ndarray], dict[str, float], list[str]]:
+    """The country's step for every place, then for Ituri and Nord-Kivu and their zones their own one instead."""
+    out, factors, notes = raw, {}, []
+    for place in ("CD", *OWN):
+        if place not in totals or place not in raw:
+            continue
+        part = raw if place == "CD" else {p: x for p, x in raw.items() if p == place or p.startswith(place + "-")}
+        try:
+            moved, factors[place] = match_reports(part, cube, release, totals[place], rng, place)
+            out = out | moved
+        except RuntimeError as e:
+            notes.append(f"the daily reports were not used for {place}: {e}")
+    return out, factors, notes

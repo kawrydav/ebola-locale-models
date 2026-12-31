@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from localeebola import hub_pr, model, newzones, nowcast, reports, submission, weekly
+from localeebola import announced, hub_pr, model, newzones, nowcast, reports, submission, weekly
 from localeebola.data import WEEK, closed
 from localeebola.submission import KINSHASA
 
@@ -105,6 +105,61 @@ def test_numbers_and_dates_in_reports():
     assert reports.day_of("SitRep_N228_28-12-2026_VF.pdf") == pd.Timestamp("2026-12-28")
     assert reports.day_of("SITREP_MVEBDB_160_21_10_2026.pdf") == pd.Timestamp("2026-10-21")
     assert reports.day_of("other.pdf") is None
+
+
+def test_all_pages_of_reports_are_read(monkeypatch, tmp_path):
+    class Page:
+        def __init__(self, n):
+            self.headers, self.n = {"X-WP-TotalPages": "2"}, n
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self): return json.dumps([{"id": self.n, "date": "2026-10-02T00:00:00", "mime_type": "application/pdf",
+                                            "source_url": f"https://x/SitRep_N{self.n}_0{self.n}-10-2026.pdf"}]).encode()
+    for n in (1, 2):
+        (tmp_path / f"SitRep_N{n}_0{n}-10-2026.pdf.txt").write_text("x")
+    monkeypatch.setattr(reports.urllib.request, "urlopen", lambda q, timeout: Page(int(q.full_url.split("&page=")[1][0])))
+    assert len(reports.download(reports.START, tmp_path)) == 2
+
+
+def test_province_totals_from_slipped_rows():
+    text = "Ituri                                 45,8%\nNord-Kivu    46     5 875    2 688   60,7%\nHaut-Uélé    18     1388      843   41,7%\nReste  4000  3999"
+    assert reports.pairs(text) == [1388, 5875]
+    days = pd.date_range("2026-10-01", periods=40)
+    s = reports.chain([(d, [300 + 20 * i, 6000 + 5 * i]) for i, d in enumerate(days)], 1100, province=True)
+    assert len(s) == 40 and s.iloc[0] == 300
+
+
+def test_provinces_get_their_own_level(world):
+    d, cube = world
+    raw = model.recent(cube, d, RELEASE, np.random.default_rng(1))
+    days = pd.date_range(RELEASE - 14 * WEEK, RELEASE)
+    steady, rising = (pd.Series(np.cumsum(np.where(days > RELEASE - 3 * WEEK, a, 100) / 7) + 5000, days) for a in (100, 160))
+    out, g, notes = model.match_all(raw, cube, RELEASE, {"CD": steady, "CD-NK": rising}, np.random.default_rng(1))
+    assert g["CD-NK"] > g["CD"] * 1.1 and not notes and set(out) == set(raw)
+    assert (out["CD-NK"][:, :10] >= cube[RELEASE]["CD-NK"].iloc[-10:].to_numpy()).all()
+
+
+def test_zones_named_in_reports():
+    class Places:
+        zones = ["CD-NK-11", "CD-NK-01", "CD-KC-01", "CD-SK-02", "CD-HU-02", "CD-BC-02", "CD-NK-05"]
+        names = ["Kamango", "Alimbongo", "Tshikula", "Kamango Sud", "Boma Mangbetu", "Boma", "Haut Plateau"]
+        province = [z[:5] for z in zones]
+    names = announced.Names(Places, {"CD-NK", "CD-HU"})
+    assert announced.in_report("Alimbongo   22   12   54,5%   0", names) == {"CD-NK-01"}
+    assert announced.in_report("Une nouvelle zone de\nsanté touchée. Il s'agit de Kamango, au Nord-\nKivu.", names) == {"CD-NK-11"}
+    assert announced.in_report("Aucune nouvelle zone de santé touchée. Kamango reste calme", names) == set()
+    assert names.find("Alimbogo") == "CD-NK-01" and names.find("Tshikulo") is None and names.find("Tshikula") == "CD-KC-01"
+    assert names.find("Boma") == "CD-HU-02" and names.find("Haut") is None
+
+
+def test_named_zones_get_a_high_chance(world):
+    now, rng = world[1][RELEASE], np.random.default_rng(1)
+    calm = {z: np.zeros((2000, 9), int) for z in ("CD-IT-04", "CD-IT-05")}
+    named = {z: RELEASE - 12 * WEEK for z in now if z.count("-") == 2} | {"CD-IT-04": RELEASE, "CD-IT-05": RELEASE - 9 * WEEK}
+    x = announced.mix(calm, now, RELEASE, named, rng)
+    fresh, old = ((x[z] > 0).any(1).mean() for z in ("CD-IT-04", "CD-IT-05"))
+    assert set(x) == set(calm) and .75 < fresh < .85 and .22 < old < .35
+    assert announced.mix(calm, now, RELEASE, {"CD-IT-04": RELEASE}, rng) == {}
 
 
 def test_untouched_zones(world):

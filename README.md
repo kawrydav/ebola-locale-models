@@ -18,12 +18,15 @@ Model name: `kawrydav-blend`. It is a sister of [flusight-locale-models](https:/
    is weighed against its neighbours by how reliable it is.
 3. **A second opinion** (`reports.py`, `model.py`). Sometimes the hub's data arrives later than usual, which looks like a fall in cases. The daily situation
    reports of Congo's public health institute (INSP) count cases by the day they are reported. The level is moved half way to the one they suggest.
+   Ituri and Nord-Kivu have their own totals in the reports, so they and their zones follow those; other provinces follow the country.
 4. **The coming weeks** stay at about the same level, with a growing range. In West Africa 2014-15 and Kivu 2018-20, only about a tenth of
    a recent rise or fall continued.
 5. **Health zones** share their province's missing and future cases, at random, by their recent cases.
 6. **Zones without cases** (`newzones.py`). Untouched zones in affected provinces get a small chance of a first case. It depends on cases in other zones and how
    strongly they are connected by road and by people moving, on population, on how often new zones appeared lately, and on a factor for each
    province. Zones that had cases but have been quiet for 10 weeks get a chance of a return.
+7. **Zones already in the news** (`announced.py`). The daily reports often name a newly affected zone before the hub's data shows it. Such a zone gets
+   a high chance of cases, which falls the longer the hub does not confirm it. If it is real, it follows the first weeks of zones named earlier.
 
 We also tested weather, following trends, a learned effect for every health zone, and travel for zones that already have cases. None of them helped reliably.
 
@@ -39,13 +42,13 @@ same forecasts, lower is better:
 
 | | Weeks already over | This week and later |
 |---|---|---|
-| Country | **0.49** | 1.03 |
-| Provinces | **0.90** | 1.41 |
-| Health zones | **0.61** | **0.97** |
+| Country | **0.48** | 1.03 |
+| Provinces | **0.61** | 1.27 |
+| Health zones | **0.52** | **0.94** |
 
 Please read this with care. The baseline could be compared in six rounds for past weeks and only four for coming ones, and the
 value of the daily reports was found on these same rounds. For provinces, the baseline is clearly better for the coming weeks. Chances of cases in untouched zones rank the zones well, but the higher ones have been too high:
-when we said about 11%, it happened about 6% of the time. These chances are for a health zone in a given week, and rest on very few events.
+when we said about 11%, it happened about 6% of the time (measured before the named zones were added). These chances are for a health zone in a given week, and rest on very few events.
 
 ## Use
 
