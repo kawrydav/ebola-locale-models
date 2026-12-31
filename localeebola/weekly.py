@@ -46,7 +46,7 @@ def run(config: dict, now: datetime | None = None, folder: Path = ROOT / "foreca
         if now >= due(reference):
             print(f"The round of {reference} is closed; the next one opens on Sunday")
             return 0
-    cube, delays, places = submission.load(source)
+    cube, places = submission.load(source)
     release = submission.newest(cube)
     if practice:
         reference = (closed(release) + WEEK).date()
@@ -59,7 +59,7 @@ def run(config: dict, now: datetime | None = None, folder: Path = ROOT / "foreca
             return int(late)
     print(f"Release of {release.date()}, round of {reference}")
     news, notes = submission.daily_reports(release, cube, places)
-    table, more = build(release, now.date(), cube, delays, places, news)
+    table, more = build(release, now.date(), cube, places, news)
     if not practice and datetime.now(KINSHASA) >= due(reference) > now:
         print(f"MISSED: the deadline for {reference} passed while the forecast was being made")
         return 1

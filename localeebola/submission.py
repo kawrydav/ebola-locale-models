@@ -54,10 +54,10 @@ def hundred(x: np.ndarray, rng) -> np.ndarray:
     return ranked[np.arange(100) * step + rng.integers(step)][rng.permutation(100)]
 
 
-def all_paths(cube: dict, delays: pd.DataFrame, places: Places, release: pd.Timestamp, news: News | None) -> tuple[dict[str, np.ndarray], list[str]]:
+def all_paths(cube: dict, places: Places, release: pd.Timestamp, news: News | None) -> tuple[dict[str, np.ndarray], list[str]]:
     """{place: 100 paths over the 9 weeks} and what is worth a look."""
     news, rng = news or News(), np.random.default_rng(1)
-    out, factors, notes = model.match_all(model.recent(cube, delays, release, rng), cube, release, news.totals, rng)
+    out, factors, notes = model.match_all(model.recent(cube, release, rng), cube, release, news.totals, rng)
     if factors:
         print("Daily reports used: level times", ", ".join(f"{g:.3f} ({p})" for p, g in factors.items()))
     out = {p: x[:, -KEEP:] for p, x in out.items()}
@@ -80,8 +80,8 @@ def all_paths(cube: dict, delays: pd.DataFrame, places: Places, release: pd.Time
     return {p: hundred(x, pick) for p, x in (out | rest).items()}, notes
 
 
-def build(release: pd.Timestamp, made: date, cube: dict, delays: pd.DataFrame, places: Places, news: News | None) -> tuple[pd.DataFrame, list[str]]:
-    paths, notes = all_paths(cube, delays, places, release, news)
+def build(release: pd.Timestamp, made: date, cube: dict, places: Places, news: News | None) -> tuple[pd.DataFrame, list[str]]:
+    paths, notes = all_paths(cube, places, release, news)
     reference = closed(release) + WEEK
     weeks = [str(w.date()) for w in model.weeks(release)[-KEEP:]]
     parts = [pd.DataFrame({"target_end_date": np.repeat(weeks, 100), "location": p, "output_type_id": np.tile(np.arange(1, 101), KEEP),
@@ -127,4 +127,4 @@ def daily_reports(release: pd.Timestamp, cube: dict, places: Places, by: pd.Time
 
 
 def load(folder=DATA):
-    return data.releases(folder), data.delays(folder), Places(folder)
+    return data.releases(folder), Places(folder)

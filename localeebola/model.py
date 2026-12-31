@@ -18,17 +18,15 @@ def weeks(release: pd.Timestamp) -> list[pd.Timestamp]:
     return [closed(release) + i * WEEK for i in range(1 - NEWEST, AHEAD + 1)]
 
 
-def recent(cube: dict, d: pd.DataFrame, release: pd.Timestamp, rng) -> dict[str, np.ndarray]:
+def recent(cube: dict, release: pd.Timestamp, rng) -> dict[str, np.ndarray]:
     """{place: 1000 paths}. Country and provinces have their own model; a province's missing and future cases are shared among its zones."""
-    T, every = nowcast.triangles(d, release), weeks(release)
+    T, every = nowcast.updates(cube, release), weeks(release)
     n = cube[release].reindex(every[:NEWEST]).fillna(0.0)
-    late = nowcast.hub_delay(cube, d, release, tuple(p for p in OWN if p in n and p in T))
     out = {}
     for p in [p for p in n if p.count("-") <= 1 and n[p].sum() > 0]:
-        own = T.get(p, T["CD"])
-        share, spread = nowcast.known_share(own, None if own is T["CD"] else T["CD"])
+        share, spread = nowcast.known_share(T[p], None if p == "CD" else T["CD"])
         spread = np.sqrt(spread ** 2 + np.array([.1, .05, .03] + [.01] * (AGES - 3)) ** 2)
-        x = out[p] = nowcast.paths(n[p].to_numpy(), np.minimum(share * np.exp(late.get(p, late["CD"])), 1), spread, nowcast.weekly_change(own), AHEAD, rng)
+        x = out[p] = nowcast.paths(n[p].to_numpy(), share, spread, nowcast.weekly_change(T[p]), AHEAD, rng)
         zones = [z for z in n if z.startswith(p + "-") and n[z].sum() > 0]
         if p == "CD" or not zones:
             continue

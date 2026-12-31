@@ -48,7 +48,7 @@ class Fake:
 @pytest.fixture(scope="module")
 def world():
     d = cases()
-    return d, cube_of(d, [RELEASE - i * WEEK for i in range(6)])
+    return d, cube_of(d, [RELEASE - i * WEEK for i in range(9)])
 
 
 def test_rounds():
@@ -60,14 +60,14 @@ def test_rounds():
 
 
 def test_known_share_rises_with_age(world):
-    K = nowcast.triangles(world[0], RELEASE)
+    K = nowcast.updates(world[1], RELEASE)
     share, spread = nowcast.known_share(K["CD"])
     assert 0 < share[0] < .7 and (np.diff(share) >= 0).all() and share[-1] <= 1 and (spread >= 0).all()
 
 
 def test_nowcast_finds_the_level(world):
     d, cube = world
-    out = model.recent(cube, d, RELEASE, np.random.default_rng(1))
+    out = model.recent(cube, RELEASE, np.random.default_rng(1))
     known = cube[RELEASE]["CD"].iloc[-1]
     assert known < 130 and 160 < np.median(out["CD"][:, 9]) < 250 and 160 < np.median(out["CD"][:, 12]) < 250
     n = cube[RELEASE].iloc[-10:]
@@ -84,18 +84,28 @@ def test_newest_week_only_sets_a_minimum():
     assert (most[:, 9] >= 400).all()
 
 
-def test_each_province_has_its_own_hub_delay(world):
-    d, cube = world
-    late = {r: t.astype(float) for r, t in cube.items()}
+def test_each_province_has_its_own_delay(world):
+    late = {r: t.astype(float) for r, t in world[1].items()}
     for r, t in late.items():
         t.loc[closed(r), "CD-NK"] *= .5
-    a, b = (nowcast.hub_delay(c, d, RELEASE, ("CD-IT", "CD-NK")) for c in (cube, late))
-    assert b["CD-NK"][0] < a["CD-NK"][0] - .3 and np.allclose(a["CD-IT"], b["CD-IT"]) and np.allclose(a["CD"], b["CD"])
+    a, b = (nowcast.updates(c, RELEASE) for c in (world[1], late))
+    share = lambda K, p: nowcast.known_share(K[p], K["CD"])[0]
+    assert share(b, "CD-NK")[0] < share(a, "CD-NK")[0] * .9 and np.allclose(share(a, "CD-IT"), share(b, "CD-IT"))
+
+
+def test_a_missing_release_is_skipped_and_too_few_stop(world):
+    cube = world[1]
+    gap = {r: t for r, t in cube.items() if r != RELEASE - 3 * WEEK}
+    K = nowcast.updates(gap, RELEASE)["CD"]
+    assert np.isnan(K[3]).all() and len(nowcast._pairs(K, 1)[0]) == 6
+    assert abs(nowcast.known_share(K)[0][0] - nowcast.known_share(nowcast.updates(cube, RELEASE)["CD"])[0][0]) < .1
+    with pytest.raises(RuntimeError):
+        nowcast.updates({r: t for r, t in cube.items() if r > RELEASE - 4 * WEEK}, RELEASE)
 
 
 def test_reports_move_the_level_but_not_what_is_known(world):
     d, cube = world
-    out = model.recent(cube, d, RELEASE, np.random.default_rng(1))
+    out = model.recent(cube, RELEASE, np.random.default_rng(1))
     days = pd.date_range(RELEASE - 14 * WEEK, RELEASE)
     pace = np.where(days > RELEASE - 3 * WEEK, 300, 200) / 7   # half as many again in the last 3 weeks
     moved, g = model.match_reports(out, cube, RELEASE, pd.Series(np.cumsum(pace) + 5000, days), np.random.default_rng(1))
@@ -150,7 +160,7 @@ def test_province_totals_from_slipped_rows():
 
 def test_provinces_get_their_own_level(world):
     d, cube = world
-    raw = model.recent(cube, d, RELEASE, np.random.default_rng(1))
+    raw = model.recent(cube, RELEASE, np.random.default_rng(1))
     days = pd.date_range(RELEASE - 14 * WEEK, RELEASE)
     steady, rising = (pd.Series(np.cumsum(np.where(days > RELEASE - 3 * WEEK, a, 100) / 7) + 5000, days) for a in (100, 160))
     out, g, notes = model.match_all(raw, cube, RELEASE, {"CD": steady, "CD-NK": rising}, np.random.default_rng(1))
@@ -198,8 +208,8 @@ def test_quiet_zones(world):
 
 def test_file_is_complete_and_repeatable(world):
     d, cube = world
-    a, _ = submission.build(RELEASE, date(2026, 12, 29), cube, d, Fake, None)
-    b, _ = submission.build(RELEASE, date(2026, 12, 29), cube, d, Fake, None)
+    a, _ = submission.build(RELEASE, date(2026, 12, 29), cube, Fake, None)
+    b, _ = submission.build(RELEASE, date(2026, 12, 29), cube, Fake, None)
     assert a.equals(b) and a["location"].nunique() == 13 and a["target_end_date"].nunique() == 9
     assert set(a["reference_date"]) == {"2027-01-02"} and a["target_end_date"].max() == "2027-01-23"
     with pytest.raises(AssertionError):

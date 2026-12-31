@@ -11,13 +11,11 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 HUB = "https://raw.githubusercontent.com/InsightNet-US/BDBV-Modeling-Hub/main/"
-HUB_FILES = ("target-data/time-series.csv", "auxiliary-data/weekly-reporting-delays-by-province.csv",
-             "auxiliary-data/health-zone-code-mapping.csv", "hub-config/tasks.json")
+HUB_FILES = ("target-data/time-series.csv", "auxiliary-data/health-zone-code-mapping.csv", "hub-config/tasks.json")
 # Travel and population, from the public outbreak repository of the INRB and partners, always the same version
 PLACES = "https://raw.githubusercontent.com/INRB-UMIE/Ebola_DRC_2026/dd209e07eb59e4ec4b8691006e4d36a9cf77baf9/build/"
 PLACE_FILES = ("drc_health_zones.geojson", "matrix/osrm__travel_time__static.matrix.csv", "matrix/flowminder__outflow_202604__static.matrix.csv")
 TARGET = "wk inc confirmed cases"
-PROVINCES = {"Ituri": "CD-IT", "Nord Kivu": "CD-NK", "Haut Uele": "CD-HU", "Tshopo": "CD-TO"}   # those with their own reporting delays
 WEEK = pd.Timedelta(weeks=1)
 
 
@@ -50,13 +48,6 @@ def releases(folder: Path = DATA) -> dict[pd.Timestamp, pd.DataFrame]:
                     usecols=["as_of", "target_end_date", "location", "target", "observation"])
     t = t[t["target"] == TARGET]
     return {r: g.pivot(index="target_end_date", columns="location", values="observation").fillna(0.0) for r, g in t.groupby("as_of")}
-
-
-def delays(folder: Path = DATA) -> pd.DataFrame:
-    """One row per case with a known onset: week of onset, province, days until it was reported."""
-    d = pd.read_csv(folder / "hub/auxiliary-data/weekly-reporting-delays-by-province.csv", parse_dates=["week_ending"])
-    d["place"] = d["location_name"].map(PROVINCES).fillna("other")
-    return d[d["days_sym_to_report"] >= 0]
 
 
 def open_dates(folder: Path = DATA) -> set[str]:
