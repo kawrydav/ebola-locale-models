@@ -183,7 +183,7 @@ def test_sending_once(tmp_path, capsys):
     assert hub_pr.submit(CONFIG, gh, now, tmp_path) == 0 and not gh.prs
     (tmp_path / "2027-01-09-kawrydav-blend.csv").write_bytes(b"a,b\n1,2\n")
     hub_pr.submit(CONFIG, gh, now, tmp_path)
-    assert "opened" in capsys.readouterr().out and len(gh.files) == 2   # the forecast and the model description
+    assert "opened" in capsys.readouterr().out and len(gh.files) == 3   # the older description, and on our branch the forecast and the new one
     hub_pr.submit(CONFIG, gh, now, tmp_path)
     assert "unchanged" in capsys.readouterr().out
     gh.files[hub_pr.UPSTREAM, "main", "model-output/kawrydav-blend/2027-01-09-kawrydav-blend.csv"] = "anything"
