@@ -11,11 +11,13 @@ Model name: `kawrydav-blend`. It is a sister of [flusight-locale-models](https:/
 
 ## How the forecast works
 
-1. **Late reports** (`nowcast.py`). People are counted by the week they fell ill but reported days or weeks later, so about a third of the newest week's
+1. **Late reports** (`nowcast.py`). People are counted by the week they fell ill but reported days or weeks later, so less than a third of the newest week's
    cases are known when a forecast is made. The delay of every case shows how fast earlier weeks filled up. The newest weeks are completed
-   accordingly, with recent updates counting most. Provinces with few cases are pulled to the country's numbers.
+   accordingly, with recent updates counting most. Provinces with few cases are pulled to the country's numbers. The hub gets cases from some provinces
+   sooner than from others, so Ituri and Nord-Kivu each have their own correction, learned from the hub's earlier releases.
 2. **The level** (`nowcast.py`). The completed numbers are noisy, so they are smoothed: the true level is a random walk on the log scale, and each week
-   is weighed against its neighbours by how reliable it is.
+   is weighed against its neighbours by how reliable it is. The newest week does not count here: the hub knew only 14 to 32% of its cases in past
+   rounds, and that share jumps around. It takes its level from the weeks before, and the cases already known are its minimum.
 3. **A second opinion** (`reports.py`, `model.py`). Sometimes the hub's data arrives later than usual, which looks like a fall in cases. The daily situation
    reports of Congo's public health institute (INSP) count cases by the day they are reported. The level is moved half way to the one they suggest.
    Ituri and Nord-Kivu have their own totals in the reports, so they and their zones follow those; other provinces follow the country.
@@ -42,12 +44,13 @@ same forecasts, lower is better:
 
 | | Weeks already over | This week and later |
 |---|---|---|
-| Country | **0.48** | 1.03 |
-| Provinces | **0.61** | 1.27 |
-| Health zones | **0.52** | **0.94** |
+| Country | **0.42** | **0.82** |
+| Provinces | **0.50** | **0.96** |
+| Health zones | **0.50** | **0.85** |
 
 Please read this with care. The baseline could be compared in six rounds for past weeks and only four for coming ones, and the
-value of the daily reports was found on these same rounds. For provinces, the baseline is clearly better for the coming weeks. Chances of cases in untouched zones rank the zones well, but the higher ones have been too high:
+model was chosen on these same rounds, so expect it to do less well in new ones. In a second test, on weeks rebuilt from the reporting delays without the
+daily reports, leaving out the newest week made provinces about 12% worse. Chances of cases in untouched zones rank the zones well, but the higher ones have been too high:
 when we said about 11%, it happened about 6% of the time (measured before the named zones were added). These chances are for a health zone in a given week, and rest on very few events.
 
 ## Use

@@ -10,6 +10,7 @@ NEWEST = 10   # weeks that are completed
 AGES = 10     # ages, in weeks since the week closed, with their own share of known cases
 LAG = 2       # days between a report and the hub's data
 SPAN = 8      # pairs of weekly updates that show how numbers grow
+IGNORED = 1   # newest closed weeks whose count does not move the level: the hub knows only 14 to 32% of them, and that share jumps around
 PULL = 40     # a province's growth is pulled to the country's as if by this many cases
 
 
@@ -69,25 +70,34 @@ def weekly_change(K: np.ndarray) -> float:
     return float(np.clip(np.sqrt(max(np.mean(np.diff(np.log(y)) ** 2) - np.mean(2 / y), 0)), .05, .4))
 
 
-def hub_delay(cube: dict, d: pd.DataFrame, release: pd.Timestamp) -> np.ndarray:
+def hub_delay(cube: dict, d: pd.DataFrame, release: pd.Timestamp, own: tuple[str, ...] = ()) -> dict[str, np.ndarray]:
     """The hub's releases know a little less about the newest weeks than the delays suggest: log ratio by age, learned from earlier
-    releases and pulled to 0."""
-    total, count = np.zeros(3), 0
-    for r in sorted(cube):
-        if pd.Timestamp("2026-10-09") <= r < release:
-            rebuilt = triangles(d, r)["CD"][0][::-1][:9]
-            ratio = cube[r]["CD"].reindex([closed(r) - a * WEEK for a in range(9)]).to_numpy() / rebuilt
-            total, count = total + np.log(ratio[:3] / ratio[4:].mean()), count + 1
-    return np.r_[total / (count + 1), np.zeros(AGES - 3)]
+    releases. The country's is pulled to 0. Places in `own` have theirs, pulled to the country's: the hub gets some provinces' cases sooner."""
+    past = [r for r in sorted(cube) if pd.Timestamp("2026-10-09") <= r < release]
+    rebuilt = {r: triangles(d, r) for r in past}
+
+    def gaps(place, extra):
+        out = np.zeros(3)
+        for r in past:
+            known = cube[r][place].reindex([closed(r) - a * WEEK for a in range(9)]).to_numpy()
+            thought = rebuilt[r][place][0][::-1][:9]
+            out += np.log((known[:3] + extra) / (thought[:3] + extra) / (known[4:] / np.maximum(thought[4:], .5)).mean())
+        return out
+
+    late = {"CD": gaps("CD", 0) / (len(past) + 1)}
+    for p in own:
+        late[p] = (gaps(p, .5) + late["CD"]) / (len(past) + 1)
+    return {p: np.r_[x, np.zeros(AGES - 3)] for p, x in late.items()}
 
 
 def paths(n: np.ndarray, share: np.ndarray, spread: np.ndarray, step: float, ahead: int, rng, many: int = 1000) -> np.ndarray:
     """Possible final numbers of the newest weeks `n` and of the weeks to come. The level is a random walk on the log scale without a trend:
-    each week's own estimate and its neighbours are weighed by how reliable they are."""
+    each week's own estimate and its neighbours are weighed by how reliable they are. The newest week takes its level from the weeks
+    before; the cases known so far are only its minimum."""
     k, age = NEWEST + ahead, np.arange(NEWEST)[::-1]
     c, s = share[np.minimum(age, AGES - 1)], np.maximum(spread[np.minimum(age, AGES - 1)], .02)
     full = (n + .5) / c
-    v = s ** 2 + 1 / (n + 1) + .05 ** 2
+    v = np.where(age < IGNORED, 1e4, s ** 2 + 1 / (n + 1) + .05 ** 2)
     L = np.tril(np.ones((k, k))) * step
     L[:, 0] = 2.0
     S = L @ L.T
@@ -96,4 +106,5 @@ def paths(n: np.ndarray, share: np.ndarray, spread: np.ndarray, step: float, ahe
     x = np.exp(rng.multivariate_normal(middle + G @ (np.log(full) - middle), S - G @ S[:NEWEST] + 1e-9 * np.eye(k), many, method="cholesky").clip(max=9))
     chance = lambda m: rng.poisson(m * rng.gamma(30, 1 / 30, m.shape))
     past = n + chance(x[:, :NEWEST] * (1 - c) * np.exp(.3 * rng.normal(size=(many, 1))))
+    past = np.where(age < IGNORED, np.maximum(chance(x[:, :NEWEST]), n), past)
     return np.c_[past, chance(x[:, NEWEST:])]

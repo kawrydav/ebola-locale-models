@@ -74,6 +74,25 @@ def test_nowcast_finds_the_level(world):
     assert all((x[:, :10] >= n[p].to_numpy()).all() for p, x in out.items())
 
 
+def test_newest_week_only_sets_a_minimum():
+    n = np.r_[np.full(8, 200.0), 150, 60]
+    share, spread = np.r_[.3, .75, np.ones(8)], np.r_[.3, .1, np.full(8, .02)]
+    run = lambda newest: nowcast.paths(np.r_[n[:9], newest], share, spread, .05, 4, np.random.default_rng(1))
+    few, many, most = run(5.0), run(100.0), run(400.0)
+    # with the newest count used, 5 cases (about 17 in the end) against 100 (about 333) would move the level a lot
+    assert abs(np.median(few[:, 10:]) / np.median(many[:, 10:]) - 1) < .03 and 170 < np.median(few[:, 9]) < 230
+    assert (most[:, 9] >= 400).all()
+
+
+def test_each_province_has_its_own_hub_delay(world):
+    d, cube = world
+    late = {r: t.astype(float) for r, t in cube.items()}
+    for r, t in late.items():
+        t.loc[closed(r), "CD-NK"] *= .5
+    a, b = (nowcast.hub_delay(c, d, RELEASE, ("CD-IT", "CD-NK")) for c in (cube, late))
+    assert b["CD-NK"][0] < a["CD-NK"][0] - .3 and np.allclose(a["CD-IT"], b["CD-IT"]) and np.allclose(a["CD"], b["CD"])
+
+
 def test_reports_move_the_level_but_not_what_is_known(world):
     d, cube = world
     out = model.recent(cube, d, RELEASE, np.random.default_rng(1))
