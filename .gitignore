@@ -1,0 +1,8 @@
+__pycache__/
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+# downloaded at each run; the situation reports in it must never be published
+data/
+practice/

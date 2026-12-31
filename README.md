@@ -1,0 +1,81 @@
+# Ebola nowcasts and forecasts for DR Congo
+
+Weekly estimates of confirmed Ebola cases (Bundibugyo virus) in the Democratic Republic of the Congo, for the
+[BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub): the country, its affected provinces and their health zones, by the week people fell
+ill. Each forecast covers the last five weeks, whose numbers are still incomplete, and four weeks from the present one on, as 100 possible paths per place.
+Model name: `kawrydav-blend`. It is a sister of [flusight-locale-models](https://github.com/kawrydav/flusight-locale-models),
+[covid-locale-models](https://github.com/kawrydav/covid-locale-models), [rsv-locale-models](https://github.com/kawrydav/rsv-locale-models),
+[canada-locale-models](https://github.com/kawrydav/canada-locale-models) and [respicast-locale-models](https://github.com/kawrydav/respicast-locale-models).
+
+**Status:** new, nothing submitted yet. This is an independent, experimental project, not official public health advice.
+
+## How the forecast works
+
+1. **Late reports** (`nowcast.py`). People are counted by the week they fell ill but reported days or weeks later, so about a third of the newest week's
+   cases are known when a forecast is made. The delay of every case shows how fast earlier weeks filled up. The newest weeks are completed
+   accordingly, with recent updates counting most. Provinces with few cases are pulled to the country's numbers.
+2. **The level** (`nowcast.py`). The completed numbers are noisy, so they are smoothed: the true level is a random walk on the log scale, and each week
+   is weighed against its neighbours by how reliable it is.
+3. **A second opinion** (`reports.py`, `model.py`). Sometimes the hub's data arrives later than usual, which looks like a fall in cases. The daily situation
+   reports of Congo's public health institute (INSP) count cases by the day they are reported. The level is moved half way to the one they suggest.
+4. **The coming weeks** stay at about the same level, with a growing range. In West Africa 2014-15 and Kivu 2018-20, only about a tenth of
+   a recent rise or fall continued.
+5. **Health zones** share their province's missing and future cases, at random, by their recent cases.
+6. **Zones without cases** (`newzones.py`). Untouched zones in affected provinces get a small chance of a first case. It depends on cases in other zones and how
+   strongly they are connected by road and by people moving, on population, on how often new zones appeared lately, and on a factor for each
+   province. Zones that had cases but have been quiet for 10 weeks get a chance of a return.
+
+We also tested weather, following trends, a learned effect for every health zone, and travel for zones that already have cases. None of them helped reliably.
+
+## No ready-made forecasting models
+
+We do not use pretrained, general-purpose forecasting models such as Amazon's Chronos. Anyone can run those as they are. These forecasts are meant to
+come from our own choice and combination of data, clues, corrections and models.
+
+## How good it is
+
+Backtest on the hub's own releases since October 24, 2026, with what was known at the time. Error (weighted interval score) relative to the hub's baseline on the
+same forecasts, lower is better:
+
+| | Weeks already over | This week and later |
+|---|---|---|
+| Country | **0.49** | 1.03 |
+| Provinces | **0.90** | 1.41 |
+| Health zones | **0.61** | **0.97** |
+
+Please read this with care. The baseline could be compared in six rounds for past weeks and only four for coming ones, and the
+value of the daily reports was found on these same rounds. For provinces, the baseline is clearly better for the coming weeks. Chances of cases in untouched zones rank the zones well, but the higher ones have been too high:
+when we said about 11%, it happened about 6% of the time. These chances are for a health zone in a given week, and rest on very few events.
+
+## Use
+
+Needs Python 3.11 or newer, and `pdftotext` (from poppler) for the daily reports. Without it the forecast is made without them.
+
+    pip install -e ".[dev]"
+    python -m localeebola forecast     # download the newest data and write a forecast to practice/
+    pytest                             # run the tests
+
+## Weekly forecasts
+
+The hub's data arrives on Sundays, and rounds close at the end of Tuesday, Kinshasa time. On Tuesdays, GitHub runs `python -m localeebola weekly` every hour
+(`.github/workflows/weekly.yml`). The first run that finds the new data saves a forecast to `forecasts/` and sends it to the hub as a pull request from the
+fork named in `settings.toml`. This needs a GitHub token with `public_repo` access, saved as the repository secret `EBOLA_PR_TOKEN`.
+
+**How each forecast was made** is kept in `forecasts/records/`, one file per forecast (`record.py`): the version of the code, all settings, the software
+versions, fingerprints (SHA-256) of the forecast and of the downloaded inputs, and what the job printed. The inputs themselves are not copied there.
+
+## Data and license
+
+All data is downloaded at each run, and none of it is stored here.
+
+- **Cases:** Surveillance data: Institut National de Santé Publique (INSP) and the Incident Management Support Team (IMST), Democratic Republic of the Congo.
+  Processed by the Atlantic Coast Center for Infectious Disease Dynamics and Analytics (ACCIDDA) and the Kinshasa School of Public Health, University of
+  Kinshasa, and distributed through the [BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub), accessed at each run
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). If you plan a publication, the hub asks you to contact INSP/IMST and the hub first.
+- **Daily situation reports:** [INSP](https://insp.cd/), all rights reserved. Only read at each run; neither the reports nor their numbers are published here.
+- **Places:** compiled by the INRB and partners in [Ebola_DRC_2026](https://github.com/INRB-UMIE/Ebola_DRC_2026). Road travel times: © OpenStreetMap contributors
+  ([ODbL](https://www.openstreetmap.org/copyright)), routed with OSRM. Relocations between health zones: [Flowminder](https://www.flowminder.org), from Vodacom data.
+  Population: [WorldPop](https://www.worldpop.org) (CC BY 4.0).
+- **Forecasts** in `forecasts/` and those sent to the hub are released under CC-BY-4.0.
+- **Code:** Copyright (C) 2026 kawrydav. Free software under the GNU General Public License, version 3 or (at your option) any later version, with no
+  warranty. See [LICENSE](LICENSE).

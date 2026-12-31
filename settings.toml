@@ -1,0 +1,4 @@
+[submission]
+team = "kawrydav"          # the names used in the hub: model-output/kawrydav-blend
+model = "blend"
+fork = "kawrydav/BDBV-Modeling-Hub"   # pull requests to the hub come from this fork; hub/<team>-<model>.yml is the metadata

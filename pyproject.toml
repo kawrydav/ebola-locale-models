@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "localeebola"
+version = "0.1.0"
+description = "Weekly nowcasts and forecasts of confirmed Ebola cases in DR Congo"
+requires-python = ">=3.11"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+dependencies = ["numpy>=1.26", "pandas>=2.1", "tzdata"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pyyaml"]
+
+[tool.setuptools.packages.find]
+include = ["localeebola*"]

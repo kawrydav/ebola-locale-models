@@ -1,0 +1,200 @@
+import json
+from datetime import date, datetime
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from localeebola import hub_pr, model, newzones, nowcast, reports, submission, weekly
+from localeebola.data import WEEK, closed
+from localeebola.submission import KINSHASA
+
+RELEASE = pd.Timestamp("2026-12-27")
+CONFIG = {"submission": {"team": "kawrydav", "model": "blend", "fork": "kawrydav/hub"}}
+
+
+def cases(rate=200, weeks=30, seed=0):
+    """Made-up cases: week of onset, province and days until the report."""
+    rng, rows = np.random.default_rng(seed), []
+    for i in range(weeks):
+        for name, place, share in (("Ituri", "CD-IT", .6), ("Nord Kivu", "CD-NK", .4)):
+            n = rng.poisson(rate * share)
+            rows.append(pd.DataFrame({"week_ending": closed(RELEASE) - i * WEEK, "location_name": name, "place": place,
+                                      "days_sym_to_report": rng.gamma(2, 4, n).astype(int), "zone": rng.integers(1, 4, n)}))
+    return pd.concat(rows, ignore_index=True)
+
+
+def cube_of(d, days):
+    out = {}
+    for r in days:
+        x = d[d["week_ending"] + pd.to_timedelta(d["days_sym_to_report"] - 3 + 2, unit="D") <= r]
+        x = x[x["week_ending"] <= closed(r)]
+        x = x.assign(z=x["place"] + "-0" + x["zone"].astype(str))
+        t = pd.concat([x.groupby(["week_ending", "place"]).size().unstack(), x.groupby(["week_ending", "z"]).size().unstack()], axis=1)
+        t["CD"] = x.groupby("week_ending").size()
+        out[r] = t.reindex([closed(r) - i * WEEK for i in range(29, -1, -1)]).fillna(0.0)
+    return out
+
+
+class Fake:
+    """A small country: 6 zones in 2 provinces with cases, 4 more without."""
+    zones = [f"CD-{p}-0{i}" for p in ("IT", "NK") for i in range(1, 6)]
+    names = [f"Zone {i}" for i in range(10)]
+    people = np.full(10, 1e5)
+    province = np.array([z[:5] for z in zones])
+    road = moves = np.ones((10, 10)) - np.eye(10)
+
+
+@pytest.fixture(scope="module")
+def world():
+    d = cases()
+    return d, cube_of(d, [RELEASE - i * WEEK for i in range(6)])
+
+
+def test_rounds():
+    at = lambda s: datetime.fromisoformat(s).replace(tzinfo=KINSHASA)
+    assert submission.current_round(at("2027-01-03T10:00")) == date(2027, 1, 9)
+    assert submission.current_round(at("2027-01-09T23:00")) == date(2027, 1, 9)
+    assert submission.due(date(2027, 1, 9)) == at("2027-01-06T00:00")
+    assert closed("2026-12-27") == closed("2026-12-26") == pd.Timestamp("2026-12-26")
+
+
+def test_known_share_rises_with_age(world):
+    K = nowcast.triangles(world[0], RELEASE)
+    share, spread = nowcast.known_share(K["CD"])
+    assert 0 < share[0] < .7 and (np.diff(share) >= 0).all() and share[-1] <= 1 and (spread >= 0).all()
+
+
+def test_nowcast_finds_the_level(world):
+    d, cube = world
+    out = model.recent(cube, d, RELEASE, np.random.default_rng(1))
+    known = cube[RELEASE]["CD"].iloc[-1]
+    assert known < 130 and 160 < np.median(out["CD"][:, 9]) < 250 and 160 < np.median(out["CD"][:, 12]) < 250
+    n = cube[RELEASE].iloc[-10:]
+    assert all((x[:, :10] >= n[p].to_numpy()).all() for p, x in out.items())
+
+
+def test_reports_move_the_level_but_not_what_is_known(world):
+    d, cube = world
+    out = model.recent(cube, d, RELEASE, np.random.default_rng(1))
+    days = pd.date_range(RELEASE - 14 * WEEK, RELEASE)
+    pace = np.where(days > RELEASE - 3 * WEEK, 300, 200) / 7   # half as many again in the last 3 weeks
+    moved, g = model.match_reports(out, cube, RELEASE, pd.Series(np.cumsum(pace) + 5000, days), np.random.default_rng(1))
+    assert 1.1 < g < 1.35 and np.median(moved["CD"][:, 11]) > np.median(out["CD"][:, 11]) * 1.1
+    assert (moved["CD"][:, :10] >= cube[RELEASE]["CD"].iloc[-10:].to_numpy()).all()
+
+
+def test_reports_too_short(world):
+    days = pd.date_range(RELEASE - 4 * WEEK, RELEASE)
+    with pytest.raises(RuntimeError):
+        reports.level(RELEASE, pd.Series(np.arange(len(days)) * 30.0, days), world[1][RELEASE]["CD"])
+
+
+def test_running_total_ignores_other_numbers():
+    days = pd.date_range("2026-10-01", periods=40)
+    truth = 9000 + 60 * np.arange(40)
+    found = [(day, sorted({int(x), 13202, 2026, 7000 + 37 * i % 900})) for i, (day, x) in enumerate(zip(days, truth))]
+    found[10] = (days[10], [13202, 55])
+    s = reports.chain(found, 11500)
+    assert len(s) == 39 and s.iloc[-1] == truth[-1] and (s.diff().dropna() > 0).all()
+    assert reports.chain([], 11500).empty
+
+
+def test_numbers_and_dates_in_reports():
+    assert reports.candidates("Total   55   12 345  6 789\nen date du 04 octobre, 4 321 cas confirmés\nrien 9999") == [4321, 6789, 12345]
+    assert reports.day_of("SitRep_N228_28-12-2026_VF.pdf") == pd.Timestamp("2026-12-28")
+    assert reports.day_of("SITREP_MVEBDB_160_21_10_2026.pdf") == pd.Timestamp("2026-10-21")
+    assert reports.day_of("other.pdf") is None
+
+
+def test_untouched_zones(world):
+    x = newzones.untouched(world[1], RELEASE, Fake, np.random.default_rng(1), 1000)
+    assert set(x) == {"CD-IT-04", "CD-IT-05", "CD-NK-04", "CD-NK-05"}
+    assert all(v.shape == (1000, 9) and (v >= 0).all() and (v > 0).any(1).mean() < .6 for v in x.values())
+
+
+def test_quiet_zones(world):
+    cube = {r: t.copy() for r, t in world[1].items()}
+    for t in cube.values():
+        t.loc[t.index[-14]:, "CD-IT-03"] = 0
+        t.loc[t.index[8:14], "CD-NK-02"] = 0   # one that came back
+    x = newzones.returning(cube, RELEASE, Fake, np.random.default_rng(1), 1000)
+    assert set(x) <= {"CD-IT-03"}
+
+
+def test_file_is_complete_and_repeatable(world):
+    d, cube = world
+    a, _ = submission.build(RELEASE, date(2026, 12, 29), cube, d, Fake, None)
+    b, _ = submission.build(RELEASE, date(2026, 12, 29), cube, d, Fake, None)
+    assert a.equals(b) and a["location"].nunique() == 13 and a["target_end_date"].nunique() == 9
+    assert set(a["reference_date"]) == {"2027-01-02"} and a["target_end_date"].max() == "2027-01-23"
+    with pytest.raises(AssertionError):
+        submission.check(a.iloc[1:], cube[RELEASE])
+
+
+def test_hundred_paths_cover_the_range():
+    x = np.random.default_rng(0).poisson(50, (4000, 9))
+    y = submission.hundred(x, np.random.default_rng(1))
+    assert y.shape == (100, 9) and abs(np.quantile(y.sum(1), .9) - np.quantile(x.sum(1), .9)) < 5
+
+
+def test_waits_for_this_weeks_data(world, tmp_path):
+    folder = tmp_path / "hub/hub-config"
+    folder.mkdir(parents=True)
+    task = lambda days: {"rounds": [{"model_tasks": [{"output_type": {"sample": {}}, "task_ids": {"reference_date": {"required": None, "optional": days}}}]}]}
+    (folder / "tasks.json").write_text(json.dumps(task(["2027-01-02"])), encoding="utf-8")
+    assert weekly.not_ready(date(2027, 1, 2), world[1], tmp_path) is None
+    assert "not out yet" in weekly.not_ready(date(2027, 1, 9), world[1], tmp_path)
+    (folder / "tasks.json").write_text(json.dumps(task([])), encoding="utf-8")
+    assert "does not list" in weekly.not_ready(date(2027, 1, 2), world[1], tmp_path)
+
+
+class FakeGitHub:
+    """Remembers files by branch and pull requests."""
+    def __init__(self):
+        self.files, self.prs, self.branches = {}, [], {"main"}
+
+    def call(self, method, path, body=None):
+        if "/contents/" in path:
+            repo, rest = path.removeprefix("/repos/").split("/contents/")
+            if method == "GET":
+                name, ref = rest.split("?ref=")
+                got = self.files.get((repo, ref, name))
+                return (200, {"sha": got}) if got else (404, None)
+            import base64
+            self.files[repo, body["branch"], rest] = hub_pr.sha_of(base64.b64decode(body["content"]))
+            return 201, {}
+        if "/git/ref/heads/" in path:
+            return (200, {"object": {"sha": "x"}}) if path.rsplit("/", 1)[1] in self.branches else (404, None)
+        if path.endswith("/git/refs"):
+            self.branches.add(body["ref"].rsplit("/", 1)[1])
+            return 201, {}
+        if "/pulls?" in path:
+            return 200, self.prs
+        if path.endswith("/pulls"):
+            self.prs = [{"state": "open", "html_url": "url"}]
+            return 201, self.prs[0]
+        return 200, {}
+
+
+def test_sending_once(tmp_path, capsys):
+    now, gh = datetime(2027, 1, 5, 9, tzinfo=KINSHASA), FakeGitHub()
+    assert hub_pr.submit(CONFIG, gh, now, tmp_path) == 0 and not gh.prs
+    (tmp_path / "2027-01-09-kawrydav-blend.csv").write_bytes(b"a,b\n1,2\n")
+    hub_pr.submit(CONFIG, gh, now, tmp_path)
+    assert "opened" in capsys.readouterr().out and len(gh.files) == 2   # the forecast and the model description
+    hub_pr.submit(CONFIG, gh, now, tmp_path)
+    assert "unchanged" in capsys.readouterr().out
+    gh.files[hub_pr.UPSTREAM, "main", "model-output/kawrydav-blend/2027-01-09-kawrydav-blend.csv"] = "anything"
+    hub_pr.submit(CONFIG, gh, now, tmp_path)
+    assert "already in the hub" in capsys.readouterr().out
+    assert hub_pr.sha_of(b"hello\n") == "ce013625030ba8dba906f756967f9e9ca394464a"
+
+
+def test_model_description():
+    yaml = pytest.importorskip("yaml")
+    config = submission.load_config()
+    m = yaml.safe_load((submission.ROOT / "hub" / f"{submission.model_id(config)}.yml").read_text(encoding="utf-8"))
+    assert f"{m['team_abbr']}-{m['model_abbr']}" == submission.model_id(config)
+    assert len(m["model_details"]["methods"]) <= 200 and m["license"] == "CC-BY-4.0"
+    assert {"team_name", "model_name", "model_contributors"} <= set(m)
