@@ -59,7 +59,7 @@ Needs Python 3.11 or newer, and `pdftotext` (from poppler) for the daily reports
 
 The hub's data arrives on Sundays, and rounds close at the end of Tuesday, Kinshasa time. On Tuesdays, GitHub runs `python -m localeebola weekly` every hour
 (`.github/workflows/weekly.yml`). The first run that finds the new data saves a forecast to `forecasts/` and sends it to the hub as a pull request from the
-fork named in `settings.toml`. This needs a GitHub token with `public_repo` access, saved as the repository secret `EBOLA_PR_TOKEN`.
+fork named in `settings.toml`. If the hub does not know the model yet, its description is sent first. This needs a GitHub token with `public_repo` access, saved as the repository secret `EBOLA_PR_TOKEN`.
 
 **How each forecast was made** is kept in `forecasts/records/`, one file per forecast (`record.py`): the version of the code, all settings, the software
 versions, fingerprints (SHA-256) of the forecast and of the downloaded inputs, and what the job printed. The inputs themselves are not copied there.

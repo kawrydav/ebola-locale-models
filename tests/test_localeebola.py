@@ -179,6 +179,7 @@ class FakeGitHub:
 
 def test_sending_once(tmp_path, capsys):
     now, gh = datetime(2027, 1, 5, 9, tzinfo=KINSHASA), FakeGitHub()
+    gh.files[hub_pr.UPSTREAM, "main", "model-metadata/kawrydav-blend.yml"] = "an older version"
     assert hub_pr.submit(CONFIG, gh, now, tmp_path) == 0 and not gh.prs
     (tmp_path / "2027-01-09-kawrydav-blend.csv").write_bytes(b"a,b\n1,2\n")
     hub_pr.submit(CONFIG, gh, now, tmp_path)
@@ -189,6 +190,14 @@ def test_sending_once(tmp_path, capsys):
     hub_pr.submit(CONFIG, gh, now, tmp_path)
     assert "already in the hub" in capsys.readouterr().out
     assert hub_pr.sha_of(b"hello\n") == "ce013625030ba8dba906f756967f9e9ca394464a"
+
+
+def test_registering_before_the_first_forecast(tmp_path, capsys):
+    gh = FakeGitHub()
+    for expected in ("opened", "unchanged"):
+        assert hub_pr.submit(CONFIG, gh, datetime(2026, 12, 31, 9, tzinfo=KINSHASA), tmp_path) == 0
+        assert expected in capsys.readouterr().out
+    assert [k[1:] for k in gh.files] == [("kawrydav-blend-metadata", "model-metadata/kawrydav-blend.yml")]
 
 
 def test_model_description():

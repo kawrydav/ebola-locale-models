@@ -100,12 +100,22 @@ def metadata(config: dict) -> tuple[str, bytes]:
     return f"model-metadata/{mid}.yml", (ROOT / "hub" / f"{mid}.yml").read_bytes()
 
 
+def register(config: dict, gh: GitHub) -> int:
+    """Send only the model description, if the hub does not have it yet. Later changes to it go along with a forecast."""
+    path, meta = metadata(config)
+    if sha_on(gh, UPSTREAM, path, "main") is None:
+        mid = model_id(config)
+        print("Model description", send(gh, config["submission"]["fork"], f"{mid}-metadata", {path: meta}, f"Add metadata for {mid}",
+                                        f"Registers the new model {mid}. Its first forecast is planned for the next round."))
+    return 0
+
+
 def submit(config: dict, gh: GitHub, now: datetime, folder: Path = ROOT / "forecasts") -> int:
     fork, mid, origin = config["submission"]["fork"], model_id(config), current_round(now)
     path = folder / file_name(config, origin)
     if not path.exists():
         print(f"Nothing to send yet: {path.name} is not saved")
-        return 0
+        return register(config, gh)
     if now >= due(origin):
         print(f"The round of {origin} is closed")
         return 0
