@@ -16,6 +16,7 @@ HUB_FILES = ("target-data/time-series.csv", "auxiliary-data/health-zone-code-map
 PLACES = "https://raw.githubusercontent.com/INRB-UMIE/Ebola_DRC_2026/dd209e07eb59e4ec4b8691006e4d36a9cf77baf9/build/"
 PLACE_FILES = ("drc_health_zones.geojson", "matrix/osrm__travel_time__static.matrix.csv", "matrix/flowminder__outflow_202604__static.matrix.csv")
 TARGET = "wk inc confirmed cases"
+TYPOS = {"Hxf5Q4K6Ad": "Hxf5Q4aK6Ad"}   # codes of health zones misspelled in the hub's list: Katoyi (Nord-Kivu) lacks a letter there
 WEEK = pd.Timedelta(weeks=1)
 
 
@@ -61,7 +62,7 @@ class Places:
     """All health zones with their population, and how strongly they are connected by road and by people moving."""
 
     def __init__(self, folder: Path = DATA):
-        codes = pd.read_csv(folder / "hub/auxiliary-data/health-zone-code-mapping.csv").dropna(subset="Code_DHIS2")
+        codes = pd.read_csv(folder / "hub/auxiliary-data/health-zone-code-mapping.csv").dropna(subset="Code_DHIS2").replace({"Code_DHIS2": TYPOS})
         codes = codes.drop_duplicates("Code_DHIS2", keep="last").set_index("Code_DHIS2")["location"]
         rows = []
         for f in json.loads((folder / "places/drc_health_zones.geojson").read_text(encoding="utf-8"))["features"]:
