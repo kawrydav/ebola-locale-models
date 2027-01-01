@@ -84,5 +84,4 @@ All data is downloaded at each run, and none of it is stored here.
   ([ODbL](https://www.openstreetmap.org/copyright)), routed with OSRM. Relocations between health zones: [Flowminder](https://www.flowminder.org), from Vodacom data.
   Population: [WorldPop](https://www.worldpop.org) (CC BY 4.0).
 - **Forecasts** in `forecasts/` and those sent to the hub are released under CC-BY-4.0.
-- **Code:** Copyright (C) 2026 kawrydav. Free software under the GNU General Public License, version 3 or (at your option) any later version, with no
-  warranty. See [LICENSE](LICENSE).
+- **Code:** Copyright (c) 2026 kawrydav, released under the [MIT License](LICENSE).
