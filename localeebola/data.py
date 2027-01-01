@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 import urllib.request
 from pathlib import Path
 
@@ -16,7 +17,7 @@ HUB_FILES = ("target-data/time-series.csv", "auxiliary-data/health-zone-code-map
 PLACES = "https://raw.githubusercontent.com/INRB-UMIE/Ebola_DRC_2026/dd209e07eb59e4ec4b8691006e4d36a9cf77baf9/build/"
 PLACE_FILES = ("drc_health_zones.geojson", "matrix/osrm__travel_time__static.matrix.csv", "matrix/flowminder__outflow_202604__static.matrix.csv")
 TARGET = "wk inc confirmed cases"
-TYPOS = {"Hxf5Q4K6Ad": "Hxf5Q4aK6Ad"}   # codes of health zones misspelled in the hub's list: Katoyi (Nord-Kivu) lacks a letter there
+SPELLINGS = {"citenge": "tshitenge", "kiambi": "kiyambi"}   # zones spelled differently on the map and in the hub's list
 WEEK = pd.Timedelta(weeks=1)
 
 
@@ -58,18 +59,32 @@ def open_dates(folder: Path = DATA) -> set[str]:
             for k in ("required", "optional") for d in m["task_ids"]["reference_date"][k] or []}
 
 
+def plain(name: str) -> str:
+    """A name without accents, capitals and hyphens, for comparing."""
+    name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower().replace("-", " ").strip()
+    return SPELLINGS.get(name, name)
+
+
+def hub_codes(zones: list[dict], listed: pd.DataFrame) -> list[str | None]:
+    """The hub's code of each health zone on the map: by its DHIS2 code, or by province and name if the hub's list has another or no code for it."""
+    by_code = listed.dropna(subset="Code_DHIS2").drop_duplicates("Code_DHIS2", keep="last").set_index("Code_DHIS2")["location"]
+    found = [by_code.get(z["zscode"]) for z in zones]
+    left = listed[~listed["location"].isin(found)]
+    by_name = {(plain(p), plain(n)): c for p, n, c in zip(left["parent"], left["location_name"], left["location"])}
+    return [c or by_name.get((plain(z["province"]), plain(z["nom"]))) for c, z in zip(found, zones)]
+
+
 class Places:
     """All health zones with their population, and how strongly they are connected by road and by people moving."""
 
     def __init__(self, folder: Path = DATA):
-        codes = pd.read_csv(folder / "hub/auxiliary-data/health-zone-code-mapping.csv").dropna(subset="Code_DHIS2").replace({"Code_DHIS2": TYPOS})
-        codes = codes.drop_duplicates("Code_DHIS2", keep="last").set_index("Code_DHIS2")["location"]
+        listed = pd.read_csv(folder / "hub/auxiliary-data/health-zone-code-mapping.csv")
+        zones = [f["properties"] for f in json.loads((folder / "places/drc_health_zones.geojson").read_text(encoding="utf-8"))["features"]]
         rows = []
-        for f in json.loads((folder / "places/drc_health_zones.geojson").read_text(encoding="utf-8"))["features"]:
-            p = f["properties"]
+        for p, code in zip(zones, hub_codes(zones, listed)):
             people = ((p.get("worldpop") or {}).get("pop_count") or {}).get("pop_count")
-            if p["zscode"] in codes.index and people:
-                rows.append((codes[p["zscode"]], p["nom"], float(people)))
+            if code and people:
+                rows.append((code, p["nom"], float(people)))
         self.zones, self.names, people = map(list, zip(*rows))
         self.people = np.array(people)
         self.province = np.array([z.rsplit("-", 1)[0] for z in self.zones])

@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from localeebola import announced, hub_pr, model, newzones, nowcast, reports, submission, weekly
-from localeebola.data import WEEK, Places, closed
+from localeebola import announced, data, hub_pr, model, newzones, nowcast, reports, submission, weekly
+from localeebola.data import WEEK, closed
 from localeebola.submission import KINSHASA
 
 RELEASE = pd.Timestamp("2026-12-27")
@@ -191,18 +191,14 @@ def test_named_zones_get_a_high_chance(world):
     assert announced.mix(calm, now, RELEASE, {"CD-IT-04": RELEASE}, rng) == {}
 
 
-def test_a_misspelled_code_does_not_lose_a_zone(tmp_path):
-    """With the hub's misspelled code for Katoyi, and also once the hub has corrected it."""
-    for code in ("Hxf5Q4K6Ad", "Hxf5Q4aK6Ad"):
-        for f in ("hub/auxiliary-data", "places"):
-            (tmp_path / f).mkdir(parents=True, exist_ok=True)
-        (tmp_path / "hub/auxiliary-data/health-zone-code-mapping.csv").write_text(f"location,Code_DHIS2\nCD-NK-13,{code}\n")
-        zone = {"properties": {"nom": "Katoyi", "zscode": "Hxf5Q4aK6Ad", "worldpop": {"pop_count": {"pop_count": 1000}}}}
-        (tmp_path / "places/drc_health_zones.geojson").write_text(json.dumps({"features": [zone]}))
-        for f in ("osrm__travel_time__static", "flowminder__outflow_202604__static"):
-            (tmp_path / f"places/{f}.matrix.csv").write_text(",Katoyi\nKatoyi,0\n")
-        places = Places(tmp_path)
-        assert (places.zones, places.names) == (["CD-NK-13"], ["Katoyi"])
+def test_zones_are_found_by_code_or_else_by_province_and_name():
+    zone = lambda name, province, code: {"nom": name, "province": province, "zscode": code}
+    zones = [zone("Beni", "Nord-Kivu", "a"), zone("Katoyi", "Nord-Kivu", "Hxf5Q4aK6Ad"), zone("Mweka", "Kasaï", "b"), zone("Kiambi", "Tanganyika", "c"),
+             zone("Kintambo", "Kinshasa", "d"), zone("Lubunga", "Tshopo", "e")]
+    listed = pd.DataFrame([("CD-NK-02", "Beni", "Nord Kivu", "a"), ("CD-NK-13", "Katoyi", "Nord Kivu", "Hxf5Q4K6Ad"), ("CD-KS-15", "Mweka", "Kasai", "x"),
+                           ("CD-TA-05", "Kiyambi", "Tanganyika", "y"), ("CD-KN-16", "Kintambo", "Kinshasa", None), ("CD-KC-09", "Lubunga", "Kasai Central", "z")],
+                          columns=["location", "location_name", "parent", "Code_DHIS2"])
+    assert data.hub_codes(zones, listed) == ["CD-NK-02", "CD-NK-13", "CD-KS-15", "CD-TA-05", "CD-KN-16", None]   # the same name in another province does not count
 
 
 def test_untouched_zones(world):

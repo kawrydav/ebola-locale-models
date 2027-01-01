@@ -30,7 +30,7 @@ def places(tmp_path):
     (tmp_path / "hub/auxiliary-data").mkdir(parents=True)
     zones = [zone("Beni", "a", one, "Polygon"), zone("Oicha", "b", two, "MultiPolygon")]
     (tmp_path / "places/drc_health_zones.geojson").write_text(json.dumps({"features": zones}))
-    (tmp_path / "hub/auxiliary-data/health-zone-code-mapping.csv").write_text("location,Code_DHIS2\nCD-NK-01,a\nCD-NK-02,b\n")
+    (tmp_path / "hub/auxiliary-data/health-zone-code-mapping.csv").write_text("location,location_name,parent,Code_DHIS2\nCD-NK-01,Beni,Nord Kivu,a\nCD-NK-02,Oicha,Nord Kivu,b\n")
     for f in ("osrm__travel_time__static.matrix.csv", "flowminder__outflow_202604__static.matrix.csv"):
         pd.DataFrame(1., ["Beni", "Oicha"], ["Beni", "Oicha"]).to_csv(tmp_path / "places" / f)
     return tmp_path
