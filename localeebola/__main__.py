@@ -1,4 +1,4 @@
-"""python -m localeebola update | forecast | weekly [--practice FOLDER] | submit [--check]"""
+"""python -m localeebola update | forecast | weekly [--practice FOLDER] | submit [--check] | maps [FILE] [--out FOLDER]"""
 import argparse
 from datetime import datetime
 from pathlib import Path
@@ -16,7 +16,14 @@ def main():
     w.add_argument("--practice", metavar="FOLDER", help="rehearse with the newest release, saving to this folder")
     s = sub.add_parser("submit", help="send this week's saved forecast to the hub as a pull request (needs EBOLA_PR_TOKEN)")
     s.add_argument("--check", action="store_true", help="only check that the token can write to the fork")
+    m = sub.add_parser("maps", help="two maps with the forecast's numbers on them, by province and by health zone (needs matplotlib)")
+    m.add_argument("file", nargs="?", help="a saved forecast; without it, the one of the latest round")
+    m.add_argument("--out", metavar="FOLDER", help="where to save them; without it, in maps/ beside the forecast")
     a = p.parse_args()
+    if a.cmd == "maps":
+        from . import maps
+        maps.make(a.file, a.out)
+        return
     config, now = load_config(), datetime.now(KINSHASA)
     if a.cmd == "submit":
         gh = hub_pr.from_env()

@@ -12,7 +12,8 @@ license-files = ["LICENSE"]
 dependencies = ["numpy>=1.26", "pandas>=2.1", "tzdata"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pyyaml"]
+dev = ["pytest>=8", "pyyaml", "matplotlib>=3.8"]
+maps = ["matplotlib>=3.8"]
 
 [tool.setuptools.packages.find]
 include = ["localeebola*"]

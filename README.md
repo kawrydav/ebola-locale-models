@@ -62,6 +62,14 @@ Needs Python 3.11 or newer, and `pdftotext` (from poppler) for the daily reports
     python -m localeebola forecast     # download the newest data and write a forecast to practice/
     pytest                             # run the tests
 
+## Maps
+
+    python -m localeebola maps         # two maps of the latest saved forecast, in a folder maps/ beside it
+
+One map shows the provinces, the other the health zones with most of the cases. The numbers are the confirmed cases expected among people who fall ill in the
+four weeks from the round's reference week on: the median, and for provinces also the 80% range. Where less than one case is expected, the map shows the chance
+of any case. To map another forecast, add its file: `python -m localeebola maps forecasts/FILE.csv`.
+
 ## Weekly forecasts
 
 The hub's data arrives on Sundays, and rounds close at the end of Tuesday, Kinshasa time. On Tuesdays, GitHub runs `python -m localeebola weekly` every hour
